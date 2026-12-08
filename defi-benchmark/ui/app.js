@@ -142,6 +142,7 @@ function reset() {
 }
 function setupVisible(visible) {
   el('setup').hidden = !visible;
+  if (!visible) el('soon').hidden = true;
   globalThis.marketOrbit.setActive(!visible && mode === 'animation');
   label('page-title', visible ? 'Setup' : 'Overview');
   for (const id of ['overview', 'results']) el(id).hidden = visible;
@@ -152,6 +153,12 @@ function renderSetup(info) {
   label('chain', info.network + ' / ' + info.shard + ' · Deploys the bundled Rholang contract for hourly staking and auction rounds.');
   const saved = ['prepared', 'pending'].includes(info.phase);
   const unavailable = info.phase === 'unavailable';
+  // Only the local operator can deploy, so anyone else gets what is coming, not a wizard they can't use
+  const soon = !info.operator && !saved;
+  el('soon').hidden = !soon;
+  el('setup').hidden = soon;
+  label('page-title', soon ? 'Coming next' : 'Setup');
+  label('soon-chain', info.network + ' / ' + info.shard);
   const keys = info.keys || [];
   const previous = signerChoice;
   signerChoice = info.selected || '';
@@ -242,9 +249,27 @@ function navigate(round, targetPage) {
   selected = round; page = targetPage;
   reset(); notify('Loading finalized round…'); load();
 }
+// The Hive's look, from the bridge's context message (omegahive.app-context): the chrome tokens become this page's
+// colours and its light or dark scheme, so the benchmark sits in the person's look. The host has
+// already checked every value (safeToken); anything missing keeps the built-in palette.
+const CHROME_VARS = {surface: ['--bg'], raised: ['--panel', '--raised', '--control'], ink: ['--text'], ink2: ['--secondary'],
+  ink3: ['--muted'], line: ['--line'], accent: ['--accent', '--highlight'], danger: ['--bad']};
+function applyLook(chrome) {
+  if (!chrome || typeof chrome !== 'object') return;
+  const root = document.documentElement;
+  for (const [key, vars] of Object.entries(CHROME_VARS)) {
+    const value = chrome[key];
+    if (typeof value === 'string' && value && value.length <= 160 && !/url\(|[\\<>{};@]/i.test(value)) for (const v of vars) root.style.setProperty(v, value);
+  }
+  const scheme = chrome.scheme === 'light' ? 'light' : 'dark';
+  root.dataset.scheme = scheme;
+  root.style.colorScheme = scheme;
+}
+
 window.addEventListener('message', event => {
   const msg = event.data;
   if (!channel || event.source !== parent || event.origin !== origin || msg?.channel !== channel) return;
+  if (msg.type === 'context') { applyLook(msg.chrome); return; }
   if (msg.type === 'app-context') { load(); return; }
   if (msg.type === 'app-reply' && actionPending && msg.id === actionPending) {
     actionPending = null; el('wallet-network').disabled = false;
